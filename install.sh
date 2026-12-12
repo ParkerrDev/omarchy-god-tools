@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+id=io.github.parkerrdev.godtools
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+plugins=$config/omarchy/plugins
+target=$plugins/$id
+bindings=$config/hypr/bindings.lua
+apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
+state=${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-god-tools
+launcher=$apps/$id.desktop
+unit=$config/systemd/user/$id.service
+fail() { echo "God Tools: $*" >&2; exit 1; }
+
+case ${1:-install} in
+  install|uninstall) action=${1:-install} ;;
+  *) fail "Usage: ./install.sh [install|uninstall]" ;;
+esac
+[[ -f $bindings ]] || fail "Omarchy with Lua keybindings is required"
+errors=$(hyprctl configerrors)
+[[ -z $errors ]] || fail "Resolve the existing Hyprland configuration errors first"
+live=$(hyprctl binds -j)
+jq -e 'type == "array"' <<<"$live" >/dev/null
+omarchy-shell shell listPlugins >/dev/null
+mkdir -p "$state"
+backup=$(mktemp -d "$state/backup.XXXXXXXX")
+cp -p "$bindings" "$backup/bindings.lua"
+if [[ -f $config/omarchy/shell.json ]]; then cp -p "$config/omarchy/shell.json" "$backup/"; fi
+echo "Saved the previous configuration in $backup"
+
+# Update only the lines we added. Recheck the live compositor after a reload.
+apply_bindings() {
+  cmp -s "$backup/new.lua" "$bindings" && return 0
+  cmp -s "$backup/bindings.lua" "$bindings" || fail "Bindings changed during setup. Run again"
+  cat "$backup/new.lua" > "$bindings"
+  if ! hyprctl reload >/dev/null || ! errors=$(hyprctl configerrors) || [[ -n $errors ]]; then
+    cat "$backup/bindings.lua" > "$bindings"
+    hyprctl reload >/dev/null
+    hyprctl configerrors
+    fail "Restored the original bindings. ${errors:-Reload failed}"
+  fi
+}
+
+if [[ -e $target || -L $target ]]; then
+  [[ -f $target/.god-tools-install && ! -L $target ]] || fail "An unmanaged plugin already exists at $target"
+fi
+if [[ -e $unit ]] && ! grep -qx "# Written by God Tools" "$unit"; then
+  fail "An unrelated service uses $unit"
+fi
+if [[ $action == uninstall ]]; then
+  # Stopping saves TempleOS. The save stays in ~/.local/share/omarchy-god-tools.
+  if [[ -e $unit ]]; then
+    systemctl --user disable --now "$id.service" >/dev/null 2>&1 || true
+    mv "$unit" "$backup/"
+    systemctl --user daemon-reload
+  fi
+  if [[ -s $state/keys ]]; then
+    awk 'NR==FNR {owned[$0]=1;next} !($0 in owned)' "$state/keys" "$bindings" > "$backup/new.lua"
+    apply_bindings
+    mv "$state/keys" "$backup/"
+  fi
+  if cmp -s "$launcher" "$id.desktop"; then mv "$launcher" "$backup/"; fi
+  if [[ -d $target ]]; then omarchy plugin remove "$id" --yes; fi
+  exit 0
+fi
+
+if [[ -e $launcher ]] && ! cmp -s "$launcher" "$id.desktop"; then fail "An unrelated launcher uses $launcher"; fi
+for tool in node qs jq omarchy; do command -v "$tool" >/dev/null || fail "Missing $tool"; done
+node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a<22||a===22&&b<19?1:0)' || fail "Install Node.js 22.19 or newer"
+command -v pw-play >/dev/null || echo "Install pipewire-audio for speaker sound" >&2
+if [[ ! -f Runtime/build/hemu.wasm ]]; then ./build.sh; fi
+omarchy plugin validate "$PWD"
+mkdir -p "$plugins" "$apps"
+stage=$(mktemp -d "$plugins/.godtools.XXXXXXXX")
+# Qt caches both the component URL and its directory listing in a running bar.
+# Give changed QML a fresh directory so upgrades do not keep old IPC handlers.
+release="release_$(sha256sum manifest.json BarWidget.qml Reply.js i18n/*.json Engine/* | sha256sum | cut -c1-16)"
+mkdir "$stage/$release"
+cp -a BarWidget.qml Reply.js i18n Engine Runtime "$stage/$release/"
+cp -a LICENSE README.md GodTools.png "$stage/"
+jq --arg widget "$release/BarWidget.qml" '.entryPoints.barWidget = $widget' manifest.json > "$stage/manifest.json"
+touch "$stage/.god-tools-install"
+omarchy plugin validate "$stage"
+# Stopping saves TempleOS, so an upgrade keeps everything in it.
+if [[ -e $unit ]]; then systemctl --user stop "$id.service" || true; fi
+if [[ -d $target ]]; then mv "$target" "$backup/plugin"; fi
+if ! mv "$stage" "$target"; then
+  if [[ -d $backup/plugin ]]; then mv "$backup/plugin" "$target"; fi
+  fail "Could not move the plugin into place"
+fi
+omarchy-shell shell rescanPlugins >/dev/null
+omarchy bar put "$id" --section right --index 1
+# Probe the live widget without opening a panel or launching the browser.
+ready() {
+  timeout 2s qs ipc -p "${OMARCHY_PATH:-/usr/share/omarchy}/shell" show 2>/dev/null |
+    awk -v id="$id" '
+      $1 == "target" { ours = $2 == id }
+      ours && $1 == "function" { methods[$2] = 1 }
+      END { exit !(methods["word():"] && methods["passage():"] && methods["web():"]) }'
+}
+deadline=$((SECONDS + 15))
+until ready; do
+  if (( SECONDS >= deadline )); then
+    if [[ -d $backup/plugin ]]; then
+      mv "$target" "$backup/failed"
+      mv "$backup/plugin" "$target"
+      omarchy-shell shell rescanPlugins >/dev/null
+      fail "The new widget did not load. Restored the previous plugin"
+    fi
+    fail "The bar did not load God Tools. Check omarchy plugin list"
+  fi
+  sleep .15
+done
+install -m 644 "$id.desktop" "$launcher"
+
+# TempleOS runs in the background so the tools answer at once. It saves its
+# memory and disk when it stops and starts again where it was.
+mkdir -p "$(dirname "$unit")"
+cat > "$unit" <<UNIT
+# Written by God Tools
+[Unit]
+Description=TempleOS for God Tools
+
+[Service]
+ExecStart=/usr/bin/env node $target/$release/Engine/Daemon.mjs
+Restart=on-failure
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target
+UNIT
+systemctl --user daemon-reload
+systemctl --user enable --now "$id.service" >/dev/null
+
+cp "$bindings" "$backup/new.lua"
+touch "$state/keys" "$backup/additions"
+bind_if_free() {
+  local mods=$1 number=$2 key=$3 title=$4 command=$5 line
+  line="o.bind(\"$key\", \"$title\", $command)"
+  if grep -Fxq "$line" "$bindings"; then return; fi
+  if jq -e --argjson m "$mods" --argjson n "$number" '
+    any(.[]; .modmask == $m and
+        ((.key | ascii_upcase) == ("F" + ($n | tostring)) or .keycode == (66 + $n)))
+  ' <<<"$live" >/dev/null; then
+    echo "Kept existing $key"
+    if [[ -n ${6:-} ]]; then
+      bind_if_free "$mods" "$6" "${key%F*}F$6" "$title" "$command"
+    fi
+    return 0
+  fi
+  printf '%s\n' "$line" >> "$backup/additions"
+  echo "Added $key for $title"
+}
+bind_if_free 68 7 "SUPER + CTRL + F7" "God Tools" "{ panel = \"$id\" }"
+bind_if_free 64 6 "SUPER + F6" "God Song" "{ ipc = \"$id.song\" }"
+bind_if_free 65 6 "SUPER + SHIFT + F6" "God Doodle" "{ ipc = \"$id.doodle\" }"
+bind_if_free 64 7 "SUPER + F7" "God Word" "{ ipc = \"$id.word\" }" 5
+bind_if_free 65 7 "SUPER + SHIFT + F7" "God Passage" "{ ipc = \"$id.passage\" }" 5
+bind_if_free 64 8 "SUPER + F8" "TempleOS Web" "{ ipc = \"$id.web\" }"
+if [[ -s $backup/additions ]]; then
+  if [[ -n $(tail -c1 "$bindings") ]]; then echo >> "$backup/new.lua"; fi
+  cat "$backup/additions" >> "$backup/new.lua"
+  apply_bindings
+  cat "$backup/additions" >> "$state/keys"
+fi
+echo "Open God Tools from the bar or search for it in Super+Space."

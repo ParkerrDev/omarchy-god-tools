@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.parkerrdev.godtools",
+  "name": "God Tools",
+  "version": "1.2.0",
+  "author": "Andrew Parker Hunt",
+  "description": "Get a word or Bible passage, compose a song or draw with TempleOS running locally in HEMU.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "God Tools",
+    "description": "Open TempleOS God Tools",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

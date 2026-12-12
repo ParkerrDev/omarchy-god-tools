@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Substitute the desktop services and put all user files in a temporary home.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$(mktemp -d)
+trap 'rm -r "$root"' EXIT
+export XDG_CONFIG_HOME=$root/config XDG_DATA_HOME=$root/data XDG_STATE_HOME=$root/state
+export PATH=$root/bin:$PATH
+mkdir -p "$root/bin" "$root/config/hypr"
+keys=$root/config/hypr/bindings.lua
+printf '%s\n' 'o.bind("SUPER + F7", "Existing", "existing")' > "$keys"
+cp "$keys" "$root/original"
+cat > "$root/bin/hyprctl" <<'STUB'
+#!/bin/bash
+case $1 in
+  configerrors) if [[ -f $XDG_CONFIG_HOME/fail ]]; then echo 'bad binding'; fi ;;
+  reload) if [[ -f $XDG_CONFIG_HOME/trigger ]]; then mv "$XDG_CONFIG_HOME/trigger" "$XDG_CONFIG_HOME/fail"; fi ;;
+  binds) cat "$XDG_CONFIG_HOME/live.json" ;;
+  *) exit 1 ;;
+esac
+STUB
+cat > "$root/bin/omarchy-shell" <<'STUB'
+#!/bin/bash
+echo closed
+STUB
+cat > "$root/bin/qs" <<'STUB'
+#!/bin/bash
+echo 'target io.github.parkerrdev.godtools'
+echo '  function word(): void'
+echo '  function passage(): void'
+if [[ -f $XDG_CONFIG_HOME/stale ]]; then
+  echo 'target unrelated'
+  mv "$XDG_CONFIG_HOME/stale" "$XDG_CONFIG_HOME/stale-observed"
+else
+  touch "$XDG_CONFIG_HOME/ready"
+fi
+echo '  function web(): void'
+STUB
+cat > "$root/bin/omarchy" <<'STUB'
+#!/bin/bash
+case "$1 $2" in
+  "bar put"|"plugin validate") ;;
+  "plugin remove") mv "$XDG_CONFIG_HOME/omarchy/plugins/$3" "$(mktemp -d "$XDG_CONFIG_HOME/removed.XXXXXXXX")/" ;;
+  *) exit 1 ;;
+esac
+STUB
+cat > "$root/bin/systemctl" <<'STUB'
+#!/bin/bash
+echo "$*" >> "$XDG_CONFIG_HOME/systemctl.log"
+STUB
+chmod +x "$root/bin/"*
+live=$XDG_CONFIG_HOME/live.json
+echo '[{"key":"F7","modmask":64},{"key":"","keycode":72,"modmask":65}]' > "$live"
+touch "$XDG_CONFIG_HOME/stale"
+./install.sh >/dev/null
+[[ -e $XDG_CONFIG_HOME/stale-observed && -e $XDG_CONFIG_HOME/ready ]]
+installed=$XDG_CONFIG_HOME/omarchy/plugins/io.github.parkerrdev.godtools
+entry=$(jq -r .entryPoints.barWidget "$installed/manifest.json")
+[[ $entry == release_*/BarWidget.qml ]]
+cmp BarWidget.qml "$installed/$entry"
+[[ $(wc -l < "$keys") == 6 ]]
+grep -Fq '"SUPER + F5", "God Word"' "$keys"
+grep -Fq '"SUPER + SHIFT + F7", "God Passage"' "$keys"
+grep -Fq '"SUPER + F8", "TempleOS Web", { ipc = "io.github.parkerrdev.godtools.web" }' "$keys"
+grep -Fq 'God Song' "$keys"
+grep -Fq 'God Passage' "$keys"
+grep -Fq 'God Tools' "$keys"
+# TempleOS runs as a user service from this release, started now and at login.
+unit=$root/config/systemd/user/io.github.parkerrdev.godtools.service
+grep -Fqx "ExecStart=/usr/bin/env node $installed/${entry%/BarWidget.qml}/Engine/Daemon.mjs" "$unit"
+grep -Fqx -e '--user enable --now io.github.parkerrdev.godtools.service' "$root/config/systemctl.log"
+cp "$keys" "$root/first"
+./install.sh >/dev/null
+cmp "$root/first" "$keys"
+echo 'local custom = true' | tee -a "$keys" >> "$root/original"
+./install.sh uninstall >/dev/null
+cmp "$root/original" "$keys"
+[[ ! -e $root/data/applications/io.github.parkerrdev.godtools.desktop ]]
+[[ ! -e $unit ]]
+grep -Fqx -e '--user disable --now io.github.parkerrdev.godtools.service' "$root/config/systemctl.log"
+# Simulate an installed oracle and a user who already took F5 and F8.
+echo '[{"key":"F7","modmask":64},{"key":"F7","modmask":65},{"key":"F5","modmask":64},{"key":"","keycode":74,"modmask":64}]' > "$live"
+./install.sh >/dev/null
+grep -Fq '"SUPER + SHIFT + F5", "God Passage"' "$keys"
+if grep -Eq 'God Word|TempleOS Web' "$keys"; then exit 1; fi
+./install.sh uninstall >/dev/null
+cmp "$root/original" "$keys"
+touch "$root/config/trigger"
+if ./install.sh > "$root/log" 2>&1; then exit 1; fi
+grep -q 'Restored the original' "$root/log"
+cmp "$root/original" "$keys"
+echo "Installer passed conflict, repeat install, removal and rollback checks."

@@ -1,0 +1,22 @@
+{
+  "title": "God Tools",
+  "word": "Word",
+  "passage": "Bible passage",
+  "song": "Song",
+  "doodle": "Doodle",
+  "desktop": "Open TempleOS",
+  "web": "TempleOS Web",
+  "working": "Asking TempleOS...",
+  "failed": "HEMU could not answer. Try again or check the installation.",
+  "copy": "Copy (Ctrl+C)",
+  "copied": "Copied",
+  "clear": "Clear",
+  "tooltip": "God Tools in HEMU",
+  "power": "Start or stop TempleOS",
+  "start": "Start TempleOS",
+  "stop": "Stop and save TempleOS",
+  "running": "Running",
+  "stopped": "Stopped",
+  "starting": "Starting...",
+  "stopping": "Saving..."
+}

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=God Tools
+Comment=Ask TempleOS for a word or passage, compose a song or draw in HEMU
+Type=Application
+Exec=omarchy-shell shell summon io.github.parkerrdev.godtools
+Icon=accessories-dictionary
+Terminal=false
+Categories=Utility;
+Keywords=HEMU;TempleOS;HolyC;Bible;Word;Passage;Song;Doodle;
+StartupNotify=false
