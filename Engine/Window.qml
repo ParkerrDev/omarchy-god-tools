@@ -7,7 +7,7 @@ import Quickshell.Io
 ShellRoot {
   id: root
   readonly property string tool: Quickshell.env("GOD_TOOL") || "desktop"
-    property bool failed: false
+  property bool failed: false
 
   Process {
     id: guest

@@ -1,4 +1,5 @@
 // Reach the background TempleOS, starting it when it is not up.
+import {fileURLToPath} from "node:url";
 import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
@@ -20,7 +21,7 @@ function Start() {
       spawnSync("systemctl",["--user","start",UNIT],{stdio:"ignore"}).status===0)return;
   const log=process.env.GODTOOLS_LOG||path.join(path.dirname(SOCKET),"godtools.log");
   const out=fs.openSync(log,"a");
-  spawn(process.execPath,[new URL("Daemon.mjs",import.meta.url).pathname],
+  spawn(process.execPath,[fileURLToPath(new URL("Daemon.mjs",import.meta.url))],
     {detached:true,stdio:["ignore",out,out]}).unref();
 }
 

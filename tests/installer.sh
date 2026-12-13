@@ -39,7 +39,7 @@ STUB
 cat > "$root/bin/omarchy" <<'STUB'
 #!/bin/bash
 case "$1 $2" in
-  "bar put"|"plugin validate") ;;
+  "bar put"|"plugin validate"|"plugin disable") ;;
   "plugin remove") mv "$XDG_CONFIG_HOME/omarchy/plugins/$3" "$(mktemp -d "$XDG_CONFIG_HOME/removed.XXXXXXXX")/" ;;
   *) exit 1 ;;
 esac
@@ -58,6 +58,10 @@ installed=$XDG_CONFIG_HOME/omarchy/plugins/io.github.parkerrdev.godtools
 entry=$(jq -r .entryPoints.barWidget "$installed/manifest.json")
 [[ $entry == release_*/BarWidget.qml ]]
 cmp BarWidget.qml "$installed/$entry"
+icon=$root/data/icons/hicolor/scalable/apps/io.github.parkerrdev.godtools.svg
+cmp assets/icon.svg "$icon"
+# Upgrade the previous generic launcher icon without touching unrelated entries.
+sed -i 's/^Icon=.*/Icon=accessories-dictionary/' "$root/data/applications/io.github.parkerrdev.godtools.desktop"
 [[ $(wc -l < "$keys") == 6 ]]
 grep -Fq '"SUPER + F5", "God Word"' "$keys"
 grep -Fq '"SUPER + SHIFT + F7", "God Passage"' "$keys"
@@ -76,7 +80,7 @@ echo 'local custom = true' | tee -a "$keys" >> "$root/original"
 ./install.sh uninstall >/dev/null
 cmp "$root/original" "$keys"
 [[ ! -e $root/data/applications/io.github.parkerrdev.godtools.desktop ]]
-[[ ! -e $unit ]]
+[[ ! -e $unit && ! -e $icon ]]
 grep -Fqx -e '--user disable --now io.github.parkerrdev.godtools.service' "$root/config/systemctl.log"
 # Simulate an installed oracle and a user who already took F5 and F8.
 echo '[{"key":"F7","modmask":64},{"key":"F7","modmask":65},{"key":"F5","modmask":64},{"key":"","keycode":74,"modmask":64}]' > "$live"
@@ -85,6 +89,16 @@ grep -Fq '"SUPER + SHIFT + F5", "God Passage"' "$keys"
 if grep -Eq 'God Word|TempleOS Web' "$keys"; then exit 1; fi
 ./install.sh uninstall >/dev/null
 cmp "$root/original" "$keys"
+# In-place installs from omarchy plugin add retain Git metadata and local files.
+mkdir -p "$installed/.git"
+cp -a install.sh build.sh manifest.json ./*.desktop BarWidget.qml assets Engine Runtime "$installed/"
+touch "$installed/keep"
+"$installed/install.sh" >/dev/null
+grep -Fqx "ExecStart=/usr/bin/env node $installed/Engine/Daemon.mjs" "$unit"
+"$installed/install.sh" uninstall >/dev/null
+[[ -d $installed/.git && -f $installed/keep && ! -e $unit && ! -e $icon ]]
+cmp "$root/original" "$keys"
+mv "$installed" "$root/checkout"
 touch "$root/config/trigger"
 if ./install.sh > "$root/log" 2>&1; then exit 1; fi
 grep -q 'Restored the original' "$root/log"

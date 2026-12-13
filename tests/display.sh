@@ -4,12 +4,23 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 desk=$(agent-ws new "godframes$$")
+export GODTOOLS_SOCKET=$tmp/guest.sock GODTOOLS_SAVE=$tmp/guest.hemu
+node Engine/Daemon.mjs > "$tmp/log" 2>&1 &
+guest=$!
 cleanup() {
   agent-ws close "$desk"
+  kill "$guest" 2>/dev/null || true
+  wait "$guest" || cat "$tmp/log" >&2
   rm -r "$tmp"
 }
 trap cleanup EXIT
-agent-ws run --desk "$desk" env GOD_TOOL=desktop qs -p "$PWD/Engine/Window.qml"
+for ((i=0;i<300;i++)); do
+  if [[ -S $GODTOOLS_SOCKET ]]; then break; fi
+  sleep .1
+done
+[[ -S $GODTOOLS_SOCKET ]] || { echo "Guest failed to boot" >&2; exit 1; }
+agent-ws run --desk "$desk" env GOD_TOOL=desktop GODTOOLS_SOCKET="$GODTOOLS_SOCKET" \
+  GODTOOLS_SAVE="$GODTOOLS_SAVE" qs -p "$PWD/Engine/Window.qml"
 shot() {
   agent-ws shot "$desk" "$tmp/frame.png" >/dev/null
   # The white TempleOS desktop fills most of the output, even with letterboxing.

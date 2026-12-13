@@ -1,3 +1,4 @@
+import {fileURLToPath} from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {execFileSync,spawn} from "node:child_process";
@@ -79,7 +80,7 @@ test("a file written in TempleOS is kept when the machine stops and starts again
   await new Promise(resolve=>guest.on("exit",resolve));
   ask(["--stop"]);
   for(let i=0;i<1200 && existsSync(process.env.GODTOOLS_SOCKET);i++)await sleep(50);
-  process.env.HEMU_ROOT=new URL("../Runtime/",import.meta.url).pathname;
+  process.env.HEMU_ROOT=fileURLToPath(new URL("../Runtime/",import.meta.url));
   const {SnapshotOpen}=await import("../Runtime/Apps/HEMU/Kernel/Snapshot.js");
   const {fat32Read}=await import("../Runtime/Apps/HEMU/Kernel/QCow2.js");
   const saved=await SnapshotOpen(readFileSync(process.env.GODTOOLS_SAVE));

@@ -9,8 +9,8 @@ import "Reply.js" as Reply
 BarWidget {
   id: root
   moduleName: "io.github.parkerrdev.godtools"
-  implicitWidth: button.implicitWidth
-  implicitHeight: button.implicitHeight
+  implicitWidth: root.vertical ? root.barSize : button.implicitWidth
+  implicitHeight: root.vertical ? button.implicitHeight : root.barSize
 
   readonly property string engine: decodeURIComponent(String(Qt.resolvedUrl("Engine/")).replace(/^file:\/\//, ""))
   readonly property string unit: "io.github.parkerrdev.godtools.service"

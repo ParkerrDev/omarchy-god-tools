@@ -1,4 +1,5 @@
 // Show a God tool in the one TempleOS window, opening the window if it is not up.
+import {fileURLToPath} from "node:url";
 import {execFileSync,spawn} from "node:child_process";
 import {Request} from "./Client.mjs";
 
@@ -8,7 +9,7 @@ if(!["song","doodle","desktop"].includes(tool))throw Error("Unknown tool");
 const win=JSON.parse(execFileSync("hyprctl",["clients","-j"],{encoding:"utf8"}))
   .find(client=>client.title===TITLE);
 if(!win) {
-  spawn("qs",["-p",new URL("Window.qml",import.meta.url).pathname],
+  spawn("qs",["-p",fileURLToPath(new URL("Window.qml",import.meta.url))],
     {detached:true,stdio:"ignore",env:{...process.env,GOD_TOOL:tool}}).unref();
   process.exit(0);
 }

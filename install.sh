@@ -9,6 +9,7 @@ bindings=$config/hypr/bindings.lua
 apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-god-tools
 launcher=$apps/$id.desktop
+icon=${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/$id.svg
 unit=$config/systemd/user/$id.service
 fail() { echo "God Tools: $*" >&2; exit 1; }
 
@@ -41,12 +42,20 @@ apply_bindings() {
   fi
 }
 
-if [[ -e $target || -L $target ]]; then
+# Omarchy owns its Git checkout. Run from it directly and keep it updatable.
+in_place=false
+if [[ $PWD -ef $target && -d $target/.git && ! -L $target ]]; then
+  in_place=true
+elif [[ -e $target || -L $target ]]; then
   [[ -f $target/.god-tools-install && ! -L $target ]] || fail "An unmanaged plugin already exists at $target"
 fi
 if [[ -e $unit ]] && ! grep -qx "# Written by God Tools" "$unit"; then
   fail "An unrelated service uses $unit"
 fi
+owns_launcher() {
+  cmp -s "$launcher" "$id.desktop" ||
+    sed "s/^Icon=$id\$/Icon=accessories-dictionary/" "$id.desktop" | cmp -s "$launcher" -
+}
 if [[ $action == uninstall ]]; then
   # Stopping saves TempleOS. The save stays in ~/.local/share/omarchy-god-tools.
   if [[ -e $unit ]]; then
@@ -59,34 +68,48 @@ if [[ $action == uninstall ]]; then
     apply_bindings
     mv "$state/keys" "$backup/"
   fi
-  if cmp -s "$launcher" "$id.desktop"; then mv "$launcher" "$backup/"; fi
-  if [[ -d $target ]]; then omarchy plugin remove "$id" --yes; fi
+  if owns_launcher; then mv "$launcher" "$backup/"; fi
+  if cmp -s "$icon" assets/icon.svg; then mv "$icon" "$backup/"; fi
+  if $in_place; then
+    omarchy plugin disable "$id"
+  elif [[ -d $target ]]; then
+    omarchy plugin remove "$id" --yes
+  fi
   exit 0
 fi
 
-if [[ -e $launcher ]] && ! cmp -s "$launcher" "$id.desktop"; then fail "An unrelated launcher uses $launcher"; fi
+if [[ -e $icon ]] && ! cmp -s "$icon" assets/icon.svg && ! cmp -s "$icon" "$state/icon.svg"; then
+  fail "An unrelated icon uses $icon"
+fi
+if [[ -e $launcher ]] && ! owns_launcher; then fail "An unrelated launcher uses $launcher"; fi
 for tool in node qs jq omarchy; do command -v "$tool" >/dev/null || fail "Missing $tool"; done
 node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a<22||a===22&&b<19?1:0)' || fail "Install Node.js 22.19 or newer"
 command -v pw-play >/dev/null || echo "Install pipewire-audio for speaker sound" >&2
-if [[ ! -f Runtime/build/hemu.wasm ]]; then ./build.sh; fi
+if [[ ! -f Runtime/build/hemu.wasm ]] || ! sha256sum -c --status Runtime/build.sha256; then ./build.sh; fi
 omarchy plugin validate "$PWD"
 mkdir -p "$plugins" "$apps"
-stage=$(mktemp -d "$plugins/.godtools.XXXXXXXX")
-# Qt caches both the component URL and its directory listing in a running bar.
-# Give changed QML a fresh directory so upgrades do not keep old IPC handlers.
-release="release_$(sha256sum manifest.json BarWidget.qml Reply.js i18n/*.json Engine/* | sha256sum | cut -c1-16)"
-mkdir "$stage/$release"
-cp -a BarWidget.qml Reply.js i18n Engine Runtime "$stage/$release/"
-cp -a LICENSE README.md GodTools.png "$stage/"
-jq --arg widget "$release/BarWidget.qml" '.entryPoints.barWidget = $widget' manifest.json > "$stage/manifest.json"
-touch "$stage/.god-tools-install"
-omarchy plugin validate "$stage"
-# Stopping saves TempleOS, so an upgrade keeps everything in it.
-if [[ -e $unit ]]; then systemctl --user stop "$id.service" || true; fi
-if [[ -d $target ]]; then mv "$target" "$backup/plugin"; fi
-if ! mv "$stage" "$target"; then
-  if [[ -d $backup/plugin ]]; then mv "$backup/plugin" "$target"; fi
-  fail "Could not move the plugin into place"
+if $in_place; then
+  engine=$target/Engine
+  if [[ -e $unit ]]; then systemctl --user stop "$id.service"; fi
+else
+  stage=$(mktemp -d "$plugins/.godtools.XXXXXXXX")
+  # Qt caches both the component URL and its directory listing in a running bar.
+  # Give changed QML a fresh directory so upgrades do not keep old IPC handlers.
+  release="release_$(sha256sum manifest.json BarWidget.qml Reply.js i18n/*.json Engine/* | sha256sum | cut -c1-16)"
+  mkdir "$stage/$release"
+  cp -a BarWidget.qml Reply.js i18n Engine Runtime "$stage/$release/"
+  cp -a LICENSE README.md preview.webp assets "$stage/"
+  jq --arg widget "$release/BarWidget.qml" '.entryPoints.barWidget = $widget' manifest.json > "$stage/manifest.json"
+  touch "$stage/.god-tools-install"
+  omarchy plugin validate "$stage"
+  # Stopping saves TempleOS, so an upgrade keeps everything in it.
+  if [[ -e $unit ]]; then systemctl --user stop "$id.service"; fi
+  if [[ -d $target ]]; then mv "$target" "$backup/plugin"; fi
+  if ! mv "$stage" "$target"; then
+    if [[ -d $backup/plugin ]]; then mv "$backup/plugin" "$target"; fi
+    fail "Could not move the plugin into place"
+  fi
+  engine=$target/$release/Engine
 fi
 omarchy-shell shell rescanPlugins >/dev/null
 omarchy bar put "$id" --section right --index 1
@@ -111,6 +134,8 @@ until ready; do
   fi
   sleep .15
 done
+install -Dm 644 assets/icon.svg "$icon"
+install -m 644 assets/icon.svg "$state/icon.svg"
 install -m 644 "$id.desktop" "$launcher"
 
 # TempleOS runs in the background so the tools answer at once. It saves its
@@ -122,7 +147,7 @@ cat > "$unit" <<UNIT
 Description=TempleOS for God Tools
 
 [Service]
-ExecStart=/usr/bin/env node $target/$release/Engine/Daemon.mjs
+ExecStart=/usr/bin/env node $engine/Daemon.mjs
 Restart=on-failure
 TimeoutStopSec=90
 
