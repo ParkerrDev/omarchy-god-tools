@@ -91,8 +91,17 @@ if grep -Eq 'God Word|TempleOS Web' "$keys"; then exit 1; fi
 cmp "$root/original" "$keys"
 # In-place installs from omarchy plugin add retain Git metadata and local files.
 mkdir -p "$installed/.git"
-cp -a install.sh build.sh manifest.json ./*.desktop BarWidget.qml assets Engine Runtime "$installed/"
+cp -a install.sh build.sh verify-runtime.sh runtime.sha256 manifest.json ./*.desktop BarWidget.qml assets Engine Runtime "$installed/"
 touch "$installed/keep"
+# Only files matching the pinned inventory may be installed.
+echo changed >> "$installed/Runtime/package.json"
+if "$installed/install.sh" > "$root/log" 2>&1; then exit 1; fi
+grep -q 'Runtime differs' "$root/log"
+[[ ! -e $unit && ! -e $icon ]]
+cp Runtime/package.json "$installed/Runtime/"
+touch "$installed/Runtime/extra"
+if "$installed/verify-runtime.sh"; then exit 1; fi
+mv "$installed/Runtime/extra" "$root/"
 "$installed/install.sh" >/dev/null
 grep -Fqx "ExecStart=/usr/bin/env node $installed/Engine/Daemon.mjs" "$unit"
 "$installed/install.sh" uninstall >/dev/null

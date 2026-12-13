@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 omarchy plugin validate "$PWD"
+./verify-runtime.sh
 for file in *.sh tests/*.sh; do bash -n "$file"; done
 if command -v shellcheck >/dev/null; then shellcheck ./*.sh tests/*.sh; fi
 if command -v desktop-file-validate >/dev/null; then desktop-file-validate ./*.desktop; fi

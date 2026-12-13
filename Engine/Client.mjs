@@ -20,9 +20,10 @@ function Start() {
   if(!process.env.GODTOOLS_SOCKET &&
       spawnSync("systemctl",["--user","start",UNIT],{stdio:"ignore"}).status===0)return;
   const log=process.env.GODTOOLS_LOG||path.join(path.dirname(SOCKET),"godtools.log");
-  const out=fs.openSync(log,"a");
+  const out=fs.openSync(log,"a",0o600);
   spawn(process.execPath,[fileURLToPath(new URL("Daemon.mjs",import.meta.url))],
     {detached:true,stdio:["ignore",out,out]}).unref();
+  fs.closeSync(out);
 }
 
 export async function Connect() {
@@ -40,13 +41,17 @@ export async function Connect() {
 export async function Request(sent) {
   const client=await Connect();
   return new Promise((resolve,reject)=>{
-    let got="";
-    client.setEncoding("utf8");
-    client.on("data",chunk=>{got+=chunk});
+    const replyBuffer=Buffer.alloc(32768);
+    let length=0;
+    client.setTimeout(30000,()=>client.destroy(Error("TempleOS did not answer")));
+    client.on("data",chunk=>{
+      if(chunk.length>replyBuffer.length-length)return client.destroy(Error("Reply too long"));
+      length+=chunk.copy(replyBuffer,length);
+    });
     client.on("error",reject);
     client.on("end",()=>{
       let reply=null;
-      try {reply=JSON.parse(got)} catch {/* said below */}
+      try {reply=JSON.parse(replyBuffer.toString("utf8",0,length))} catch {/* said below */}
       if(!reply)reject(Error("TempleOS sent no answer"));
       else if(!reply.ok)reject(Error(reply.text||"TempleOS refused"));
       else resolve(reply);

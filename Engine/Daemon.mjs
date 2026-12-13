@@ -3,7 +3,8 @@
 // saved when it stops, when its window closes and every ten minutes of use.
 import fs from "node:fs";
 import net from "node:net";
-import path from "node:path";
+import {Lock,Store,Recover} from "./Storage.mjs";
+import {Serial,Session} from "./Protocol.mjs";
 import {spawn} from "node:child_process";
 import {crc32,deflateSync} from "node:zlib";
 import {Temple} from "./Temple.mjs";
@@ -13,7 +14,9 @@ import {SOCKET,SAVE} from "./Paths.mjs";
 const say=words=>process.stderr.write(`god-tools: ${words}\n`);
 const ORACLE=fs.readFileSync(new URL("Oracle.HC",import.meta.url),"ascii");
 const ORACLE_REV=Number(/oracle_rev=(\d+)/.exec(ORACLE)[1]);
-const AUTOSAVE_MS=10*60*1000,MAX_LINE=512;
+const AUTOSAVE_MS=10*60*1000;
+Lock(SAVE);
+Lock(SOCKET);
 
 // Indexed VGA frames keep the pipe small, even at the native resolution.
 const colors=Buffer.alloc(48),rows=Buffer.alloc(641*480);
@@ -73,17 +76,8 @@ function Sound(ms) {
 async function Boot() {
   const hooks={present(a,w,h,b){latest=b.subarray(a,a+w*h)},
     palette(i,rgb){colors.writeUIntBE(rgb,i*3,3)},snd:{tone(f){hz=Number(f)}}};
-  if(fs.existsSync(SAVE)) {
-    try {
-      const os=await Temple({...hooks,saved:fs.readFileSync(SAVE)});
-      say("restored "+SAVE);
-      return os;
-    } catch(error) {
-      const aside=SAVE+".broken";
-      fs.renameSync(SAVE,aside);
-      say(`could not restore the saved machine (${error.message}); kept it as ${aside}`);
-    }
-  }
+  const restored=await Recover(SAVE,saved=>Temple({...hooks,saved}),say);
+  if(restored)return restored;
   const os=await Temple(hooks);
   // Decline the tour once, on the very first boot.
   os.keys.Push([KEY.KeyN,KEY.KeyN|128]);
@@ -135,12 +129,7 @@ async function Exec(src) {
 }
 
 // One request at a time: they share the reply buffer in TempleOS.
-let turn=Promise.resolve();
-function Queue(job) {
-  const run=turn.then(job);
-  turn=run.catch(()=>{});
-  return run;
-}
+const Queue=Serial();
 
 async function OracleReady() {
   const at=os.gx.varFind("oracle_rev");
@@ -190,14 +179,8 @@ async function Save() {
   saving=(async()=>{
     for(let tries=0;tries<50;tries++) {
       try {
-        const bytes=await Queue(()=>os.Save()),tmp=SAVE+".new";
-        fs.mkdirSync(path.dirname(SAVE),{recursive:true});
-        const fd=fs.openSync(tmp,"w",0o600);
-        fs.writeSync(fd,bytes);
-        fs.fsyncSync(fd);
-        fs.closeSync(fd);
-        if(fs.existsSync(SAVE))fs.renameSync(SAVE,SAVE+".prev");
-        fs.renameSync(tmp,SAVE);
+        const bytes=await Queue(()=>os.Save(),true);
+        Store(SAVE,bytes);
         dirty=false;
         say(`saved ${(bytes.length/1048576).toFixed(0)} MB`);
         return;
@@ -216,8 +199,16 @@ async function Stop(why) {
   if(stopping)return;
   stopping=true;
   say(why);
-  for(const v of viewers)v.end();
-  try {if(dirty)await Save()} catch(error) {say("save failed: "+error.message);process.exit(1)}
+  clearTimeout(closed);
+  for(const v of viewers)v.destroy();
+  try {
+    await Queue.idle();
+    if(saving)await saving;
+    if(dirty)await Save();
+  } catch(error) {
+    say("save failed: "+error.message);
+    process.exit(1);
+  }
   fs.rmSync(SOCKET,{force:true});
   process.exit(0);
 }
@@ -237,22 +228,25 @@ function Input(line) {
 
 let closed=null;
 function View(client,tool) {
+  if(stopping || viewers.size>=4)throw Error("Too many viewers");
   viewers.add(client);
   clearTimeout(closed);
   Draw(true);
   Wake();
-  Tool(tool).catch(error=>say(tool+": "+error.message));
+  Queue(()=>Tool(tool)).catch(error=>{say(tool+": "+error.message);client.destroy()});
   client.on("close",()=>{
     viewers.delete(client);
     if(viewers.size)return;
     os.keys.Release();
     os.mouse.buttons=0;
     if(audio) {audio.stdin.end();audio=null}
+    if(stopping)return;
     closed=setTimeout(()=>Save().catch(error=>say("save failed: "+error.message)),1000);
   });
 }
 
 async function Answer(sent) {
+  if(stopping)throw Error("TempleOS is stopping");
   const what=sent.do??sent.ask;
   if(what==="word" || what==="passage") {
     const lines=what==="word"?0:sent.lines??8;
@@ -260,7 +254,7 @@ async function Answer(sent) {
     const at=typeof sent.at==="string" && /^[0-9]{1,20}$/.test(sent.at)?BigInt(sent.at):undefined;
     return {text:await Queue(()=>Ask(lines,at))};
   }
-  if(what==="tool" && ["song","doodle","desktop"].includes(sent.tool)) {await Tool(sent.tool);return {}}
+  if(what==="tool" && ["song","doodle","desktop"].includes(sent.tool)) {await Queue(()=>Tool(sent.tool));return {}}
   if(what==="status")return {text:viewers.size?"shown":"idle",restored:os.restored,saved:fs.existsSync(SAVE)};
   if(what==="save") {await Save();return {}}
   if(what==="stop") {setImmediate(()=>Stop("asked to stop"));return {}}
@@ -270,30 +264,10 @@ async function Answer(sent) {
 function Serve() {
   fs.rmSync(SOCKET,{force:true});
   const server=net.createServer(client=>{
-    let line="",viewing=false;
-    client.setEncoding("utf8");
-    client.on("error",()=>{});
-    client.on("data",chunk=>{
-      line+=chunk;
-      for(let at;(at=line.indexOf("\n"))>=0;) {
-        const one=line.slice(0,at);
-        line=line.slice(at+1);
-        if(viewing) {Input(one);continue}
-        let sent;
-        try {sent=JSON.parse(one)} catch {sent=null}
-        if(!sent || typeof sent!=="object") {client.end(JSON.stringify({ok:false,said:"Not a request"})+"\n");return}
-        if(sent.do==="view" && ["song","doodle","desktop"].includes(sent.tool)) {
-          viewing=true;
-          View(client,sent.tool);
-          continue;
-        }
-        Answer(sent).then(reply=>({ok:true,...reply}),error=>({ok:false,text:String(error.message||error)}))
-          .then(reply=>client.end(JSON.stringify({...reply,said:reply.text??""})+"\n"));
-        return;
-      }
-      if(line.length>MAX_LINE && !viewing)client.destroy();
-    });
+    if(stopping)return client.destroy();
+    Session(client,{view:View,input:Input,answer:Answer});
   });
+  server.maxConnections=24;
   server.listen(SOCKET,()=>{fs.chmodSync(SOCKET,0o600);say("listening at "+SOCKET)});
   server.on("error",error=>{say(error.message);process.exit(1)});
 }

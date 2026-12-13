@@ -82,10 +82,11 @@ if [[ -e $icon ]] && ! cmp -s "$icon" assets/icon.svg && ! cmp -s "$icon" "$stat
   fail "An unrelated icon uses $icon"
 fi
 if [[ -e $launcher ]] && ! owns_launcher; then fail "An unrelated launcher uses $launcher"; fi
-for tool in node qs jq omarchy; do command -v "$tool" >/dev/null || fail "Missing $tool"; done
+for tool in node qs jq omarchy flock; do command -v "$tool" >/dev/null || fail "Missing $tool"; done
 node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a<22||a===22&&b<19?1:0)' || fail "Install Node.js 22.19 or newer"
 command -v pw-play >/dev/null || echo "Install pipewire-audio for speaker sound" >&2
-if [[ ! -f Runtime/build/hemu.wasm ]] || ! sha256sum -c --status Runtime/build.sha256; then ./build.sh; fi
+if [[ ! -d Runtime ]]; then ./build.sh; fi
+./verify-runtime.sh || { echo "Runtime differs from pinned sources. Run ./build.sh first." >&2; exit 1; }
 omarchy plugin validate "$PWD"
 mkdir -p "$plugins" "$apps"
 if $in_place; then

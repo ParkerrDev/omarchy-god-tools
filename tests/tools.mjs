@@ -2,7 +2,7 @@ import {fileURLToPath} from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {execFileSync,spawn} from "node:child_process";
-import {existsSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync} from "node:fs";
+import {existsSync,mkdtempSync,readFileSync,rmSync,renameSync,statSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {setTimeout as sleep} from "node:timers/promises";
@@ -17,8 +17,10 @@ writeFileSync(join(dir,"pw-play"),'#!/bin/sh\n/usr/bin/head -c 96000 > "$SAMPLES
 Object.assign(process.env,{GODTOOLS_SOCKET:join(process.env.XDG_RUNTIME_DIR||dir,`godtools-test-${process.pid}.sock`),
   GODTOOLS_SAVE:join(dir,"TempleOS.hemu"),GODTOOLS_LOG:join(dir,"log"),SAMPLES:samples,PATH:dir+":"+process.env.PATH});
 const ask=(args,input)=>execFileSync(process.execPath,["Engine/Ask.mjs",...args],{input,timeout:60000,encoding:"utf8"});
-test.after(()=>{
+test.after(async()=>{
   try {ask(["--stop"])} catch {/* already down */}
+  for(let i=0;i<1200 && existsSync(process.env.GODTOOLS_SOCKET);i++)await sleep(50);
+  rmSync(process.env.GODTOOLS_SOCKET+".lock",{force:true});
   rmSync(dir,{recursive:true,force:true});
 });
 
@@ -87,11 +89,16 @@ test("a file written in TempleOS is kept when the machine stops and starts again
   const memory=new WebAssembly.Memory({initial:1});
   const disk=await saved.Restore(memory);
   assert.equal(new TextDecoder().decode(fat32Read(disk,"Home","Kept.TXT")),"kept");
-  // Starting again restores that machine rather than a fresh TempleOS.
+  // Simulate an interrupted older save that left only the previous file.
+  renameSync(process.env.GODTOOLS_SAVE,process.env.GODTOOLS_SAVE+".prev");
   assert.ok(JSON.parse(execFileSync(process.execPath,["-e",
     'import("./Engine/Client.mjs").then(c=>c.Request({do:"status"})).then(r=>console.log(JSON.stringify(r)))'],
     {encoding:"utf8",timeout:60000})).restored);
-  assert.ok(read(ask([],"word\n").trim(),"word"));
+  assert.ok(existsSync(process.env.GODTOOLS_SAVE));
+  // A panel can make more sequential requests than the connection cap.
+  const words=ask([],"word\n".repeat(30)).trim().split("\n");
+  assert.equal(words.length,30);
+  assert.ok(words.every(line=>read(line,"word")));
 });
 
 // Inspect the guest's indexed VGA bitmap without a window or a real audio stream.

@@ -32,6 +32,6 @@ cp -R "$src"/src/wasm "$out/src/"
 cp "$src"/src/*.js "$out/src/"
 cp "$src"/src/runtime/*.js "$out/src/runtime/"
 echo '{"type":"module"}' > "$out/package.json"
-sha256sum build.sh > "$out/build.sha256"
+./verify-runtime.sh "$out"
 if [[ -d Runtime ]]; then mv Runtime "$stage/previous"; fi
 mv "$out" .

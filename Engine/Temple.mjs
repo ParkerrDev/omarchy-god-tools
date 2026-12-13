@@ -35,7 +35,12 @@ export async function Temple({present,palette,snd,saved}={}) {
   if(!old)StockModuleCheck(mod,cap,meta);
   let disk=old?null:await StockDiskMake({raw:gunzipSync(Read(meta.base.file,meta.base.gzipSha256)),
     patch:Read(cap.overlay,cap.overlaySha256)},cap,meta);
-  const keys=KeyQueue(),mouse={x:320,y:240,buttons:0};
+  const keys=KeyQueue(),push=keys.Push;
+  keys.Push=bytes=>{
+    if(keys.Save().queue.length+bytes.length>1024)throw Error("Keyboard queue is full");
+    push(bytes);
+  };
+  const mouse={x:320,y:240,buttons:0};
   let base,inst,gx,ns=16000000,budget=old?old.meta.budget:1000000;
   const host=createHemuHost({present,palette,snd,onText:()=>{},
     ...(old?{heapAbi:old.meta.heapAbi}:{}),

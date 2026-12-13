@@ -8,22 +8,32 @@ Right-click the cross in your Omarchy bar for a word from TempleOS. Click it to 
 
 ## Install
 
-God Tools needs Omarchy 4.6 with the Quickshell bar, Qt 6.8 or newer, Hyprland with Lua bindings, user systemd, Bash, jq and Node.js 22.19 or newer. Sound uses PipeWire's `pw-play`. Only the optional TempleOS Web shortcut needs a Chromium-based browser.
+God Tools needs Omarchy 4.6 with the Quickshell bar, Qt 6.8 or newer, Hyprland with Lua bindings, user systemd, Bash, jq, flock (util-linux), GNU coreutils, findutils, cmp and Node.js 22.19 or newer. Sound uses PipeWire's `pw-play`. Only the optional TempleOS Web shortcut needs a Chromium-based browser.
 
-**Offline release.** Download the `omarchy-god-tools-*.tar.gz` archive and its matching `.sha256` file from [Releases](https://github.com/ParkerrDev/omarchy-god-tools/releases/latest). The archive includes the runtime. In the download directory, run
-
-```sh
-sha256sum -c omarchy-god-tools-1.2.1.tar.gz.sha256
-tar -xzf omarchy-god-tools-1.2.1.tar.gz
-cd omarchy-god-tools
-./install.sh
-```
-
-**Marketplace or Git.** This plugin needs manual setup. If Omarchy already added the checkout, skip the first command. Otherwise add it and wait to enable it until setup. Building from source requires Git, tar and an internet connection for missing dependencies.
+**Verified source build.** Use the exact commit in the [marketplace review](https://github.com/omacom/omarchy-plugin-marketplace/issues/18120), or another revision you have reviewed. Confirm that the commit printed below matches your chosen revision before running any scripts. If Omarchy already added the checkout, skip the first command. Otherwise leave it disabled until setup. Building requires Git, tar and an internet connection for missing dependencies.
 
 ```sh
 omarchy plugin add https://github.com/ParkerrDev/omarchy-god-tools.git
 cd ~/.config/omarchy/plugins/io.github.parkerrdev.godtools
+git rev-parse HEAD
+git status --short
+```
+
+Review the checkout and confirm that it has no unexpected local changes. Then build and install.
+
+```sh
+./build.sh
+./install.sh
+```
+
+The build uses exact HEMU and HolyC-wasm commits. The checked-in [runtime inventory](runtime.sha256) pins the SHA-256 of every output file. The build, installer, checks and packager reject missing, extra or changed files and symbolic links. If an older cached runtime fails verification, rebuild with `./build.sh`.
+
+**Offline installation.** To prepare a trusted archive, run `./package.sh` after the verified source build and transfer the resulting archive to the offline computer. Record its SHA-256 separately on the build computer. A release download and the checksum beside it can detect a damaged transfer, but the pair alone cannot authenticate the publisher. Compare the archive with a digest you already trust before extracting or executing it. To use the public release as a cache instead, copy just its `Runtime` directory into your reviewed source checkout and run `./verify-runtime.sh` from that checkout. Always use the installer and inventory from the reviewed checkout in that case.
+
+```sh
+sha256sum omarchy-god-tools-1.2.2.tar.gz
+tar -xzf omarchy-god-tools-1.2.2.tar.gz
+cd omarchy-god-tools
 ./install.sh
 ```
 
@@ -53,7 +63,9 @@ The panel always shows the answer first. Press **Ctrl+C** to copy it, **Delete**
 
 A user service, `io.github.parkerrdev.godtools.service`, keeps one TempleOS running in the background from login. On a warm machine, word and passage requests took about 40 ms in local testing. On the test machine the service used about 700 MB of memory. When the window is closed the emulator sleeps between requests.
 
-TempleOS saves its memory and its disk to `~/.local/share/omarchy-god-tools/TempleOS.hemu` when it stops, a second after its window closes and every ten minutes while something changed. The next start continues from there, with files, programs and windows as they were. Press **S** in the panel, or run `systemctl --user stop io.github.parkerrdev.godtools.service`, to save and stop it. Start it the same way. Any God tool starts it when it is stopped. Delete the save file while the service is stopped to begin again from a fresh TempleOS. A save that cannot be read is kept beside it as `TempleOS.hemu.broken`.
+TempleOS saves its memory and its disk to `~/.local/share/omarchy-god-tools/TempleOS.hemu` when it stops, a second after its window closes and every ten minutes while something changed. The next start continues from there, with files, programs and windows as they were. Press **S** in the panel, or run `systemctl --user stop io.github.parkerrdev.godtools.service`, to save and stop it. Start it the same way. Any God tool starts it when it is stopped. Each save replaces the current file atomically and retains the previous version as `TempleOS.hemu.prev`. If the primary file is missing or unreadable, startup tries that previous version and restores the primary. Invalid snapshots get a `.broken` suffix. Move both save files aside while the service is stopped to begin again from a fresh TempleOS.
+
+The service and standalone guest take exclusive locks before booting. The local socket lives in your private `XDG_RUNTIME_DIR` or, if unavailable, `~/.local/state/omarchy-god-tools/run/`. The daemon accepts up to 24 connections with four viewers, 512 bytes per line and 16 outstanding guest jobs. Idle request connections expire after five seconds. An attached viewer can remain idle.
 
 ## Remove
 
