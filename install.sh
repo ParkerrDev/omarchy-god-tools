@@ -91,7 +91,6 @@ omarchy plugin validate "$PWD"
 mkdir -p "$plugins" "$apps"
 if $in_place; then
   engine=$target/Engine
-  if [[ -e $unit ]]; then systemctl --user stop "$id.service"; fi
 else
   stage=$(mktemp -d "$plugins/.godtools.XXXXXXXX")
   # Qt caches both the component URL and its directory listing in a running bar.
@@ -103,17 +102,88 @@ else
   jq --arg widget "$release/BarWidget.qml" '.entryPoints.barWidget = $widget' manifest.json > "$stage/manifest.json"
   touch "$stage/.god-tools-install"
   omarchy plugin validate "$stage"
-  # Stopping saves TempleOS, so an upgrade keeps everything in it.
-  if [[ -e $unit ]]; then systemctl --user stop "$id.service"; fi
-  if [[ -d $target ]]; then mv "$target" "$backup/plugin"; fi
-  if ! mv "$stage" "$target"; then
-    if [[ -d $backup/plugin ]]; then mv "$backup/plugin" "$target"; fi
-    fail "Could not move the plugin into place"
-  fi
   engine=$target/$release/Engine
 fi
+
+# Snapshot the files we change separately from the user's saved TempleOS.
+# The marketplace checkout itself belongs to Omarchy and is never moved.
+shell_config=$config/omarchy/shell.json
+files=("$launcher" "$icon" "$state/icon.svg" "$unit" "$state/keys")
+for i in "${!files[@]}"; do
+  file=${files[i]}
+  if [[ -e $file || -L $file ]]; then cp -a "$file" "$backup/file-$i"; fi
+done
+was_active=false
+was_enabled=false
+if [[ -e $unit ]]; then
+  if systemctl --user is-active --quiet "$id.service"; then was_active=true; fi
+  if systemctl --user is-enabled --quiet "$id.service"; then was_enabled=true; fi
+fi
+switched=false
+bar_changed=false
+files_changed=false
+activation=false
+bindings_changed=false
+restore_file() {
+  local file=$1 prior=$2
+  if [[ -e $prior || -L $prior ]]; then
+    cp -a --remove-destination "$prior" "$file"
+  elif [[ -e $file || -L $file ]]; then
+    mv "$file" "$prior.failed"
+  fi
+}
+
+rollback() {
+  local status=$? i
+  trap - EXIT
+  set +e
+  echo "Setup failed. Restoring the previous installation from $backup" >&2
+  if $activation; then
+    systemctl --user stop "$id.service"
+    if ! $was_enabled; then systemctl --user disable "$id.service"; fi
+  fi
+  if $bindings_changed && cmp -s "$bindings" "$backup/new.lua"; then
+    cat "$backup/bindings.lua" > "$bindings"
+    hyprctl reload >/dev/null
+    hyprctl configerrors
+  fi
+  if $files_changed; then
+    for i in "${!files[@]}"; do restore_file "${files[i]}" "$backup/file-$i"; done
+  fi
+  if $switched && [[ -d $target ]]; then mv "$target" "$backup/failed"; fi
+  if ! $in_place && [[ -d $stage ]]; then mv "$stage" "$backup/staged"; fi
+  if [[ -d $backup/plugin ]]; then mv "$backup/plugin" "$target"; fi
+  if $bar_changed; then
+    if [[ ! -e $backup/shell.after ]] || cmp -s "$shell_config" "$backup/shell.after"; then
+      if [[ -f $backup/shell.json && -L $shell_config ]]; then
+        cat "$backup/shell.json" > "$shell_config"
+      else
+        restore_file "$shell_config" "$backup/shell.json"
+      fi
+    else
+      echo "Shell settings changed during setup. Kept the newer file." >&2
+    fi
+  fi
+  omarchy-shell shell rescanPlugins >/dev/null
+  if $bar_changed; then omarchy-shell shell reloadConfig >/dev/null; fi
+  if $files_changed; then systemctl --user daemon-reload; fi
+  if $was_enabled && $activation; then systemctl --user enable "$id.service"; fi
+  if $was_active; then systemctl --user start "$id.service"; fi
+  exit "$status"
+}
+
+# Stop before the switch so the old engine finishes its last save.
+trap rollback EXIT
+if [[ -e $unit ]]; then systemctl --user stop "$id.service"; fi
+if ! $in_place; then
+  if [[ -d $target ]]; then mv "$target" "$backup/plugin"; fi
+  mv "$stage" "$target"
+  switched=true
+fi
 omarchy-shell shell rescanPlugins >/dev/null
+bar_changed=true
 omarchy bar put "$id" --section right --index 1
+if [[ -f $shell_config ]]; then cp -p "$shell_config" "$backup/shell.after"; fi
 # Probe the live widget without opening a panel or launching the browser.
 ready() {
   timeout 2s qs ipc -p "${OMARCHY_PATH:-/usr/share/omarchy}/shell" show 2>/dev/null |
@@ -125,16 +195,11 @@ ready() {
 deadline=$((SECONDS + 15))
 until ready; do
   if (( SECONDS >= deadline )); then
-    if [[ -d $backup/plugin ]]; then
-      mv "$target" "$backup/failed"
-      mv "$backup/plugin" "$target"
-      omarchy-shell shell rescanPlugins >/dev/null
-      fail "The new widget did not load. Restored the previous plugin"
-    fi
     fail "The bar did not load God Tools. Check omarchy plugin list"
   fi
   sleep .15
 done
+files_changed=true
 install -Dm 644 assets/icon.svg "$icon"
 install -m 644 assets/icon.svg "$state/icon.svg"
 install -m 644 "$id.desktop" "$launcher"
@@ -142,13 +207,15 @@ install -m 644 "$id.desktop" "$launcher"
 # TempleOS runs in the background so the tools answer at once. It saves its
 # memory and disk when it stops and starts again where it was.
 mkdir -p "$(dirname "$unit")"
+# Quote the argument, escape systemd specifiers and disable variable expansion.
+daemon=$(jq -Rn --arg path "$engine/Daemon.mjs" '$path | gsub("%";"%%")')
 cat > "$unit" <<UNIT
 # Written by God Tools
 [Unit]
 Description=TempleOS for God Tools
 
 [Service]
-ExecStart=/usr/bin/env node $engine/Daemon.mjs
+ExecStart=:/usr/bin/env node $daemon
 Restart=on-failure
 TimeoutStopSec=90
 
@@ -156,7 +223,9 @@ TimeoutStopSec=90
 WantedBy=default.target
 UNIT
 systemctl --user daemon-reload
+activation=true
 systemctl --user enable --now "$id.service" >/dev/null
+systemctl --user is-active --quiet "$id.service" || fail "The user service did not start"
 
 cp "$bindings" "$backup/new.lua"
 touch "$state/keys" "$backup/additions"
@@ -186,7 +255,10 @@ bind_if_free 64 8 "SUPER + F8" "TempleOS Web" "{ ipc = \"$id.web\" }"
 if [[ -s $backup/additions ]]; then
   if [[ -n $(tail -c1 "$bindings") ]]; then echo >> "$backup/new.lua"; fi
   cat "$backup/additions" >> "$backup/new.lua"
+  bindings_changed=true
   apply_bindings
   cat "$backup/additions" >> "$state/keys"
 fi
+systemctl --user is-active --quiet "$id.service" || fail "The user service exited during setup"
+trap - EXIT
 echo "Open God Tools from the bar or search for it in Super+Space."

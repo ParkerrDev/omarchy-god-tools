@@ -4,10 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$(mktemp -d)
 trap 'rm -r "$root"' EXIT
-export XDG_CONFIG_HOME=$root/config XDG_DATA_HOME=$root/data XDG_STATE_HOME=$root/state
+export XDG_CONFIG_HOME="$root/config with spaces %h" XDG_DATA_HOME=$root/data XDG_STATE_HOME=$root/state
 export PATH=$root/bin:$PATH
-mkdir -p "$root/bin" "$root/config/hypr"
-keys=$root/config/hypr/bindings.lua
+mkdir -p "$root/bin" "$XDG_CONFIG_HOME/hypr"
+keys=$XDG_CONFIG_HOME/hypr/bindings.lua
 printf '%s\n' 'o.bind("SUPER + F7", "Existing", "existing")' > "$keys"
 cp "$keys" "$root/original"
 cat > "$root/bin/hyprctl" <<'STUB'
@@ -25,6 +25,7 @@ echo closed
 STUB
 cat > "$root/bin/qs" <<'STUB'
 #!/bin/bash
+if [[ -e "$XDG_CONFIG_HOME/no-widget" ]]; then exit 1; fi
 echo 'target io.github.parkerrdev.godtools'
 echo '  function word(): void'
 echo '  function passage(): void'
@@ -39,7 +40,8 @@ STUB
 cat > "$root/bin/omarchy" <<'STUB'
 #!/bin/bash
 case "$1 $2" in
-  "bar put"|"plugin validate"|"plugin disable") ;;
+  "bar put") echo '{"bar":"godtools"}' > "$XDG_CONFIG_HOME/omarchy/shell.json" ;;
+  "plugin validate"|"plugin disable") ;;
   "plugin remove") mv "$XDG_CONFIG_HOME/omarchy/plugins/$3" "$(mktemp -d "$XDG_CONFIG_HOME/removed.XXXXXXXX")/" ;;
   *) exit 1 ;;
 esac
@@ -47,6 +49,21 @@ STUB
 cat > "$root/bin/systemctl" <<'STUB'
 #!/bin/bash
 echo "$*" >> "$XDG_CONFIG_HOME/systemctl.log"
+active=$XDG_CONFIG_HOME/active
+enabled=$XDG_CONFIG_HOME/enabled
+case $2 in
+  is-active) test -e "$active" ;;
+  is-enabled) test -e "$enabled" ;;
+  enable)
+    touch "$enabled"
+    if [[ $3 == --now ]]; then
+      touch "$active"
+      if [[ -f $XDG_CONFIG_HOME/no-service ]]; then exit 1; fi
+    fi ;;
+  disable) rm -f "$enabled"; if [[ $3 == --now ]]; then rm -f "$active"; fi ;;
+  start) touch "$active" ;;
+  stop) rm -f "$active" ;;
+esac
 STUB
 chmod +x "$root/bin/"*
 live=$XDG_CONFIG_HOME/live.json
@@ -70,9 +87,36 @@ grep -Fq 'God Song' "$keys"
 grep -Fq 'God Passage' "$keys"
 grep -Fq 'God Tools' "$keys"
 # TempleOS runs as a user service from this release, started now and at login.
-unit=$root/config/systemd/user/io.github.parkerrdev.godtools.service
-grep -Fqx "ExecStart=/usr/bin/env node $installed/${entry%/BarWidget.qml}/Engine/Daemon.mjs" "$unit"
-grep -Fqx -e '--user enable --now io.github.parkerrdev.godtools.service' "$root/config/systemctl.log"
+unit=$XDG_CONFIG_HOME/systemd/user/io.github.parkerrdev.godtools.service
+quoted=${installed//%/%%}
+grep -Fqx "ExecStart=:/usr/bin/env node \"$quoted/${entry%/BarWidget.qml}/Engine/Daemon.mjs\"" "$unit"
+grep -Fqx -e '--user enable --now io.github.parkerrdev.godtools.service' "$XDG_CONFIG_HOME/systemctl.log"
+# Both the readiness timeout and a partial service activation restore the
+# old widget, previous bar layout, launcher, unit and running state.
+touch "$installed/previous"
+echo '# previous unit' >> "$unit"
+cp "$unit" "$root/prior.service"
+bar=$XDG_CONFIG_HOME/omarchy/shell.json
+echo '{"bar":"original"}' > "$bar"
+cp "$bar" "$root/prior.json"
+for fault in no-service no-widget; do
+  touch "$XDG_CONFIG_HOME/$fault"
+  if ./install.sh > "$root/log" 2>&1; then exit 1; fi
+  grep -q 'Restoring the previous installation' "$root/log"
+  rm "$XDG_CONFIG_HOME/$fault"
+  [[ -f $installed/previous && -f $XDG_CONFIG_HOME/active && -f $XDG_CONFIG_HOME/enabled ]]
+  cmp "$unit" "$root/prior.service"
+  cmp "$bar" "$root/prior.json"
+  grep -Fqx 'Icon=accessories-dictionary' "$root/data/applications/io.github.parkerrdev.godtools.desktop"
+done
+# A user who had stopped and disabled the old guest keeps that state too.
+rm "$XDG_CONFIG_HOME/active" "$XDG_CONFIG_HOME/enabled"
+touch "$XDG_CONFIG_HOME/no-service"
+if ./install.sh > "$root/log" 2>&1; then exit 1; fi
+rm "$XDG_CONFIG_HOME/no-service"
+[[ ! -e $XDG_CONFIG_HOME/active && ! -e $XDG_CONFIG_HOME/enabled ]]
+cmp "$unit" "$root/prior.service"
+cmp "$bar" "$root/prior.json"
 cp "$keys" "$root/first"
 ./install.sh >/dev/null
 cmp "$root/first" "$keys"
@@ -81,7 +125,15 @@ echo 'local custom = true' | tee -a "$keys" >> "$root/original"
 cmp "$root/original" "$keys"
 [[ ! -e $root/data/applications/io.github.parkerrdev.godtools.desktop ]]
 [[ ! -e $unit && ! -e $icon ]]
-grep -Fqx -e '--user disable --now io.github.parkerrdev.godtools.service' "$root/config/systemctl.log"
+grep -Fqx -e '--user disable --now io.github.parkerrdev.godtools.service' "$XDG_CONFIG_HOME/systemctl.log"
+# A failed first installation leaves no enabled unit or bar entry.
+rm "$bar"
+touch "$XDG_CONFIG_HOME/no-service"
+if ./install.sh > "$root/log" 2>&1; then exit 1; fi
+rm "$XDG_CONFIG_HOME/no-service"
+[[ ! -e $installed && ! -e $unit && ! -e $bar && ! -e $icon ]]
+[[ ! -e $XDG_CONFIG_HOME/active && ! -e $XDG_CONFIG_HOME/enabled ]]
+cmp "$root/original" "$keys"
 # Simulate an installed oracle and a user who already took F5 and F8.
 echo '[{"key":"F7","modmask":64},{"key":"F7","modmask":65},{"key":"F5","modmask":64},{"key":"","keycode":74,"modmask":64}]' > "$live"
 ./install.sh >/dev/null
@@ -103,13 +155,14 @@ touch "$installed/Runtime/extra"
 if "$installed/verify-runtime.sh"; then exit 1; fi
 mv "$installed/Runtime/extra" "$root/"
 "$installed/install.sh" >/dev/null
-grep -Fqx "ExecStart=/usr/bin/env node $installed/Engine/Daemon.mjs" "$unit"
+grep -Fqx "ExecStart=:/usr/bin/env node \"$quoted/Engine/Daemon.mjs\"" "$unit"
 "$installed/install.sh" uninstall >/dev/null
 [[ -d $installed/.git && -f $installed/keep && ! -e $unit && ! -e $icon ]]
 cmp "$root/original" "$keys"
 mv "$installed" "$root/checkout"
-touch "$root/config/trigger"
+touch "$XDG_CONFIG_HOME/trigger"
 if ./install.sh > "$root/log" 2>&1; then exit 1; fi
 grep -q 'Restored the original' "$root/log"
 cmp "$root/original" "$keys"
-echo "Installer passed conflict, repeat install, removal and rollback checks."
+[[ ! -e $installed && ! -e $unit && ! -e $icon && ! -e $XDG_CONFIG_HOME/active ]]
+echo "Installer passed conflict, path quoting, upgrade, recovery and removal checks."

@@ -31,13 +31,13 @@ The build uses exact HEMU and HolyC-wasm commits. The checked-in [runtime invent
 **Offline installation.** To prepare a trusted archive, run `./package.sh` after the verified source build and transfer the resulting archive to the offline computer. Record its SHA-256 separately on the build computer. A release download and the checksum beside it can detect a damaged transfer, but the pair alone cannot authenticate the publisher. Compare the archive with a digest you already trust before extracting or executing it. To use the public release as a cache instead, copy just its `Runtime` directory into your reviewed source checkout and run `./verify-runtime.sh` from that checkout. Always use the installer and inventory from the reviewed checkout in that case.
 
 ```sh
-sha256sum omarchy-god-tools-1.2.2.tar.gz
-tar -xzf omarchy-god-tools-1.2.2.tar.gz
+sha256sum omarchy-god-tools-1.2.3.tar.gz
+tar -xzf omarchy-god-tools-1.2.3.tar.gz
 cd omarchy-god-tools
 ./install.sh
 ```
 
-Choose one method. Review the code before installation. Setup adds the widget to your bar, installs a launcher and icon, starts a user service at login and adds only free shortcuts. It backs up the shell and keybinding configuration under `~/.local/state/omarchy-god-tools/`. Run setup again after an update. The Git version stays in its original checkout so you can use `omarchy plugin update io.github.parkerrdev.godtools`.
+Choose one method. Review the code before installation. Setup adds the widget to your bar, installs a launcher and icon, starts a user service at login and adds only free shortcuts. It backs up the shell and keybinding configuration under `~/.local/state/omarchy-god-tools/`. If the widget fails to load or service activation fails, setup restores the previous installation and service state. It leaves a Git checkout at the revision you selected. Run setup again after an update. The Git version stays in its original checkout so you can use `omarchy plugin update io.github.parkerrdev.godtools`.
 
 ## Use
 
