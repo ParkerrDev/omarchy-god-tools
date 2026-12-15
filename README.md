@@ -1,10 +1,12 @@
 # God Tools for Omarchy
 
-[![God Tools in the Omarchy bar with a word from TempleOS](preview.webp)](https://raw.githubusercontent.com/ParkerrDev/omarchy-god-tools/master/assets/god-tools.mp4)
+Right-click the cross in the bar to get a word from TempleOS. Left-click to read a Bible passage, compose a song, draw a doodle or open the TempleOS 5.03 desktop. One local HEMU machine runs all four tools.
+
+[![God Tools returns a word and a passage from John](docs/demo.webp)](https://raw.githubusercontent.com/ParkerrDev/omarchy-god-tools/master/assets/god-tools.mp4)
 
 [Watch the demo](https://raw.githubusercontent.com/ParkerrDev/omarchy-god-tools/master/assets/god-tools.mp4) · [Panel screenshot](assets/panel.png) · [Download the offline release](https://github.com/ParkerrDev/omarchy-god-tools/releases/latest) · [Install](#install) · [Remove](#remove)
 
-Right-click the cross in your Omarchy bar for a word from TempleOS. Click it to get a Bible passage, compose a song, draw a doodle or open the full TempleOS 5.03 desktop. One local HEMU machine runs all four tools. TempleOS wrote the music in the demo.
+TempleOS composed the music in the full demo.
 
 ## Install
 
