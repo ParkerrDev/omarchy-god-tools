@@ -1,14 +1,24 @@
 # God Tools for Omarchy
 
-Right-click the cross in the bar to get a word from TempleOS. Left-click to read a Bible passage, compose a song, draw a doodle or open the TempleOS 5.03 desktop. One local HEMU machine runs all four tools.
+Use TempleOS from the Omarchy bar to get a word, read a passage or compose a song.
 
-[![God Tools returns a word and a passage from John](docs/demo.webp)](https://raw.githubusercontent.com/ParkerrDev/omarchy-god-tools/master/assets/god-tools.mp4)
+[Watch the demo](https://raw.githubusercontent.com/ParkerrDev/omarchy-god-tools/master/assets/god-tools.mp4) · [Panel screenshot](assets/panel.png) · [Download the offline release](https://github.com/ParkerrDev/omarchy-god-tools/releases/latest)
 
-[Watch the demo](https://raw.githubusercontent.com/ParkerrDev/omarchy-god-tools/master/assets/god-tools.mp4) · [Panel screenshot](assets/panel.png) · [Download the offline release](https://github.com/ParkerrDev/omarchy-god-tools/releases/latest) · [Install](#install) · [Remove](#remove)
+[![God Tools in the Omarchy bar with a word from TempleOS](preview.webp)](https://raw.githubusercontent.com/ParkerrDev/omarchy-god-tools/master/assets/god-tools.mp4)
 
-TempleOS composed the music in the full demo.
+<details>
+<summary><b>Open TempleOS-Web</b></summary>
 
-## Install
+<p align="center">
+  <a href="https://templeosweb.netlify.app/">
+    <img src="https://api.microlink.io?url=https://templeosweb.netlify.app/&amp;screenshot=true&amp;fullpage=true&amp;crop=center&amp;embed=screenshot.url" alt="TempleOS desktop" width="100%">
+  </a>
+</p>
+
+</details>
+
+<details>
+<summary><a name="install"></a><b>Install</b></summary>
 
 God Tools needs Omarchy 4.6 with the Quickshell bar, Qt 6.8 or newer, Hyprland with Lua bindings, user systemd, Bash, jq, flock (util-linux), GNU coreutils, findutils, cmp and Node.js 22.19 or newer. Sound uses PipeWire's `pw-play`. Only the optional TempleOS Web shortcut needs a Chromium-based browser.
 
@@ -41,7 +51,10 @@ cd omarchy-god-tools
 
 Choose one method. Review the code before installation. Setup adds the widget to your bar, installs a launcher and icon, starts a user service at login and adds only free shortcuts. It backs up the shell and keybinding configuration under `~/.local/state/omarchy-god-tools/`. If the widget fails to load or service activation fails, setup restores the previous installation and service state. It leaves a Git checkout at the revision you selected. Run setup again after an update. The Git version stays in its original checkout so you can use `omarchy plugin update io.github.parkerrdev.godtools`.
 
-## Use
+</details>
+
+<details>
+<summary><a name="use"></a><b>Use</b></summary>
 
 Click the cross, press **Super+Ctrl+F7** or search for **God Tools** with **Super+Space**.
 
@@ -61,7 +74,10 @@ The panel always shows the answer first. Press **Ctrl+C** to copy it, **Delete**
 
 **Song** opens the TempleOS song form. Use Tab to move between fields and Esc to accept a selection. Press Esc on the timing prompts to generate both parts. The song starts playing when `<Song>` appears in the focused TempleOS document. **Doodle** skips the help dialog. Tap Space repeatedly to draw. Esc accepts the finished drawing or cancels an unfinished one. **Ctrl+Q** closes the TempleOS window. TempleOS keeps running behind it, so a later Song, Doodle or Open TempleOS returns to the same window and machine.
 
-## One TempleOS that keeps its work
+</details>
+
+<details>
+<summary><a name="one-templeos-that-keeps-its-work"></a><b>One TempleOS that keeps its work</b></summary>
 
 A user service, `io.github.parkerrdev.godtools.service`, keeps one TempleOS running in the background from login. On a warm machine, word and passage requests took about 40 ms in local testing. On the test machine the service used about 700 MB of memory. When the window is closed the emulator sleeps between requests.
 
@@ -69,7 +85,10 @@ TempleOS saves its memory and its disk to `~/.local/share/omarchy-god-tools/Temp
 
 The service and standalone guest take exclusive locks before booting. The local socket lives in your private `XDG_RUNTIME_DIR` or, if unavailable, `~/.local/state/omarchy-god-tools/run/`. The daemon accepts up to 24 connections with four viewers, 512 bytes per line and 16 outstanding guest jobs. Idle request connections expire after five seconds. An attached viewer can remain idle.
 
-## Remove
+</details>
+
+<details>
+<summary><a name="remove"></a><b>Remove</b></summary>
 
 Run `./install.sh uninstall` from the folder where you ran setup. This stops the service and removes the launcher, icon and shortcuts. Your saved TempleOS stays on disk. For a release install, this also removes the widget. For a marketplace or Git install, it disables the widget and leaves the checkout in place. To delete that checkout too, leave the folder first and run
 
@@ -78,7 +97,10 @@ cd ~
 omarchy plugin remove io.github.parkerrdev.godtools
 ```
 
-## Build and check
+</details>
+
+<details>
+<summary><a name="build-and-check"></a><b>Build and check</b></summary>
 
 A source checkout can generate the runtime with `./build.sh`. This uses the pinned commits of [HEMU](https://github.com/ParkerrDev/HEMU) and [HolyC-wasm](https://github.com/ParkerrDev/HolyC-wasm) from adjacent checkouts when available, fetching missing commits with Git. No npm packages are required. The installer runs this step if the runtime is absent.
 
@@ -94,6 +116,13 @@ TempleOS selects the word or eight lines of Bible text using the HolyC in `Engin
 
 For custom bindings, use `omarchy-shell io.github.parkerrdev.godtools word`. The other methods are `passage`, `song`, `doodle`, `desktop`, `web`, `start`, `stop` and `status`. Toggle the panel with `omarchy-shell shell toggle io.github.parkerrdev.godtools`.
 
-## License and credits
+</details>
+
+<details>
+<summary><a name="license-and-credits"></a><b>License and credits</b></summary>
 
 [MIT](LICENSE) covers the plugin and its original artwork. Terry A. Davis created TempleOS and HolyC. TempleOS is public domain. The offline runtime uses [HEMU](https://github.com/ParkerrDev/HEMU/tree/470e2f7312d33caafc24a05456a1859234dc74b0) and [HolyC-wasm](https://github.com/ParkerrDev/HolyC-wasm/tree/41b03be27d8e6b493ba905c2322fdea190b607c5). The demo shows the plugin with a custom Omarchy theme. The bar icon and panel follow your theme.
+
+TempleOS composed the music in the demo.
+
+</details>
