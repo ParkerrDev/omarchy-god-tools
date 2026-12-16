@@ -2,12 +2,7 @@
 
 Use TempleOS from the Omarchy bar to get a word, read a passage or compose a song.
 
-[Watch the demo](https://raw.githubusercontent.com/ParkerrDev/omarchy-god-tools/master/assets/god-tools.mp4) · [Panel screenshot](assets/panel.png) · [Download the offline release](https://github.com/ParkerrDev/omarchy-god-tools/releases/latest)
-
-[![God Tools in the Omarchy bar with a word from TempleOS](preview.webp)](https://raw.githubusercontent.com/ParkerrDev/omarchy-god-tools/master/assets/god-tools.mp4)
-
-<details>
-<summary><b>Open TempleOS-Web</b></summary>
+[Open TempleOS-Web](https://templeosweb.netlify.app/) · [Panel screenshot](assets/panel.png) · [Download the offline release](https://github.com/ParkerrDev/omarchy-god-tools/releases/latest)
 
 <p align="center">
   <a href="https://templeosweb.netlify.app/">
@@ -15,7 +10,9 @@ Use TempleOS from the Omarchy bar to get a word, read a passage or compose a son
   </a>
 </p>
 
-</details>
+[Watch the demo](https://raw.githubusercontent.com/ParkerrDev/omarchy-god-tools/master/assets/god-tools.mp4)
+
+[![God Tools in the Omarchy bar with a word from TempleOS](preview.webp)](https://raw.githubusercontent.com/ParkerrDev/omarchy-god-tools/master/assets/god-tools.mp4)
 
 <details>
 <summary><a name="install"></a><b>Install</b></summary>
