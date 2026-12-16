@@ -80,7 +80,7 @@ omarchy plugin remove io.github.parkerrdev.godtools
 <details>
 <summary><a name="build-and-check"></a><b>Build and check</b></summary>
 
-Run `./verify-runtime.sh` to compare every runtime file with the committed SHA-256 inventory. Developers can regenerate the runtime with `./build.sh`. This uses the pinned commits of [HEMU](https://github.com/ParkerrDev/HEMU) and [HolyC-wasm](https://github.com/ParkerrDev/HolyC-wasm) from adjacent checkouts when available, fetching missing commits with Git. No npm packages are required. The standard install uses the bundled runtime.
+Run `./verify-runtime.sh` to compare every runtime file with the committed SHA-256 inventory. For an independent check, run `tests/reproduce.sh`. The [runtime check](.github/workflows/runtime.yml) starts without any packaged files, fetches the two pinned commits and rebuilds the guest. It compares `disk.wasm` and `hemu.wasm` byte for byte with the committed files, prints both hashes and checks the entire runtime. Developers can regenerate the runtime with `./build.sh`. This uses the pinned commits of [HEMU](https://github.com/ParkerrDev/HEMU) and [HolyC-wasm](https://github.com/ParkerrDev/HolyC-wasm) from adjacent checkouts when available, fetching missing commits with Git. No npm packages are required. The standard install uses the bundled runtime.
 
 ```sh
 ./build.sh
@@ -99,7 +99,9 @@ For custom bindings, use `omarchy-shell io.github.parkerrdev.godtools word`. The
 <details>
 <summary><a name="license-and-credits"></a><b>License and credits</b></summary>
 
-[MIT](LICENSE) covers the plugin and its original artwork. Terry A. Davis created TempleOS and HolyC. TempleOS is public domain. The offline runtime uses [HEMU](https://github.com/ParkerrDev/HEMU/tree/470e2f7312d33caafc24a05456a1859234dc74b0) and [HolyC-wasm](https://github.com/ParkerrDev/HolyC-wasm/tree/41b03be27d8e6b493ba905c2322fdea190b607c5). The demo shows the plugin with a custom Omarchy theme. The bar icon and panel follow your theme.
+Andrew Parker Hunt licenses the plugin, original artwork and his HEMU and HolyC-wasm code bundled in `Runtime/` under [MIT](LICENSE). This includes the generated `disk.wasm` and `hemu.wasm` modules. Keep the copyright and license notice when redistributing these files. This grant covers the copies included in God Tools.
+
+Terry A. Davis created TempleOS and HolyC. TempleOS is public domain. The runtime builds from [HEMU](https://github.com/ParkerrDev/HEMU/tree/470e2f7312d33caafc24a05456a1859234dc74b0) and [HolyC-wasm](https://github.com/ParkerrDev/HolyC-wasm/tree/41b03be27d8e6b493ba905c2322fdea190b607c5). The demo shows the plugin with a custom Omarchy theme. The bar icon and panel follow your theme.
 
 TempleOS composed the music in the demo.
 
