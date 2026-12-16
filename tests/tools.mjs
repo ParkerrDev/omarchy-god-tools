@@ -24,6 +24,14 @@ test.after(async()=>{
   rmSync(dir,{recursive:true,force:true});
 });
 
+test("opening the panel or stopping a cold guest leaves it off",()=>{
+  assert.equal(ask(["--status"]).trim(),"stopped");
+  assert.equal(ask(["--stop"]).trim(),"stopped");
+  assert.ok(!existsSync(process.env.GODTOOLS_SOCKET));
+  assert.equal(ask(["--start"]).trim(),"idle");
+  assert.equal(ask(["--status"]).trim(),"idle");
+});
+
 const read=runInNewContext(readFileSync("Reply.js","utf8")+"\nread");
 const reply=(text,action="word")=>JSON.stringify({action,text});
 

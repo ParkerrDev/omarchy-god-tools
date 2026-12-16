@@ -2,6 +2,7 @@
 // Never evaluate text from the host.
 import {createInterface} from "node:readline";
 import {existsSync} from "node:fs";
+import {setTimeout as sleep} from "node:timers/promises";
 import {Request} from "./Client.mjs";
 import {SOCKET} from "./Paths.mjs";
 
@@ -11,13 +12,13 @@ if(flag==="--tool") {
   await Request({do:"tool",tool});
   process.exit(0);
 }
-if(["--status","--save","--stop"].includes(flag)) {
-  // Asking a stopped machine must not start it.
-  if(flag!=="--save" && !existsSync(SOCKET)) {
-    console.log("stopped");
-    process.exit(0);
+if(["--start","--status","--save","--stop"].includes(flag)) {
+  const start=flag==="--start" || flag==="--save";
+  const reply=await Request({do:flag==="--start"?"status":flag.slice(2)},{start});
+  if(flag==="--stop" && reply.text!=="stopped") {
+    for(let i=0; i<1800 && existsSync(SOCKET); ++i)await sleep(50);
+    if(existsSync(SOCKET))throw Error("TempleOS is still saving");
   }
-  const reply=await Request({do:flag.slice(2)});
   if(reply.text)console.log(reply.text);
   process.exit(0);
 }

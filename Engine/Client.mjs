@@ -3,9 +3,9 @@ import {fileURLToPath} from "node:url";
 import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
-import {spawn,spawnSync} from "node:child_process";
+import {spawn} from "node:child_process";
 import {setTimeout as sleep} from "node:timers/promises";
-import {SOCKET,UNIT} from "./Paths.mjs";
+import {SOCKET} from "./Paths.mjs";
 
 function Open() {
   return new Promise((resolve,reject)=>{
@@ -15,10 +15,8 @@ function Open() {
   });
 }
 
-// systemd keeps the installed machine. A checkout or a test runs its own.
+// Start the guest only for a request that needs it.
 function Start() {
-  if(!process.env.GODTOOLS_SOCKET &&
-      spawnSync("systemctl",["--user","start",UNIT],{stdio:"ignore"}).status===0)return;
   const log=process.env.GODTOOLS_LOG||path.join(path.dirname(SOCKET),"godtools.log");
   const out=fs.openSync(log,"a",0o600);
   spawn(process.execPath,[fileURLToPath(new URL("Daemon.mjs",import.meta.url))],
@@ -35,11 +33,15 @@ export async function Connect() {
     await sleep(50);
     try {return await Open()} catch {/* still booting */}
   }
-  throw Error("TempleOS did not start. See journalctl --user -u "+UNIT);
+  throw Error("TempleOS did not start. Check godtools.log beside the socket.");
 }
 
-export async function Request(sent) {
-  const client=await Connect();
+export async function Request(sent, {start=true}={}) {
+  let client;
+  try {client=start?await Connect():await Open()} catch(error) {
+    if(!start && ["ENOENT","ECONNREFUSED"].includes(error.code))return {text:"stopped"};
+    throw error;
+  }
   return new Promise((resolve,reject)=>{
     const replyBuffer=Buffer.alloc(32768);
     let length=0;

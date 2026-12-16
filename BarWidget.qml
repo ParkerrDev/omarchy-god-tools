@@ -13,7 +13,6 @@ BarWidget {
   implicitHeight: root.vertical ? button.implicitHeight : root.barSize
 
   readonly property string engine: decodeURIComponent(String(Qt.resolvedUrl("Engine/")).replace(/^file:\/\//, ""))
-  readonly property string unit: "io.github.parkerrdev.godtools.service"
   readonly property var tools: ["word", "passage", "song", "doodle", "desktop", "web", "power"]
   readonly property var hints: ["F7", "Shift+F7", "F6", "Shift+F6", "T", "F8", "S"]
   readonly property var icons: ["󰬴", "󰗚", "󰎇", "󰽉", "󰍹", "󰖟", "󰐥"]
@@ -84,13 +83,14 @@ BarWidget {
     result = Reply.read(line, pending)
     pending = ""
     failed = !result
+    if (result) machine = "running"
     if (failed) worker.running = false
   }
   // Stopping saves the whole machine, its disk included, before it exits.
   function setPower(on) {
     if (power.running) return
     machine = on ? "starting" : "stopping"
-    power.command = ["systemctl", "--user", on ? "start" : "stop", unit]
+    power.command = ["node", engine + "Ask.mjs", on ? "--start" : "--stop"]
     power.running = true
   }
   // IPC is registered once. Let Omarchy choose which monitor opens the panel.
@@ -113,15 +113,17 @@ BarWidget {
 
   Process {
     id: power
-    onExited: probe.running = true
+    onExited: function(code) { if (code !== 0) root.failed = true; probe.running = true }
   }
   Process {
     id: probe
-    command: ["systemctl", "--user", "is-active", root.unit]
+    command: ["node", root.engine + "Ask.mjs", "--status"]
     stdout: SplitParser {
-      onRead: line => root.machine = ["active", "reloading"].includes(line.trim()) ? "running" :
-        line.trim() === "activating" ? "starting" : line.trim() === "deactivating" ? "stopping" : "stopped"
+      onRead: line => {
+        if (!power.running) root.machine = ["shown", "idle"].includes(line.trim()) ? "running" : "stopped"
+      }
     }
+    onExited: function(code) { if (code !== 0 && !power.running) root.machine = "stopped" }
   }
 
   ShellIpc {

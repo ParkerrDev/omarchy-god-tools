@@ -49,20 +49,15 @@ if [[ $PWD -ef $target && -d $target/.git && ! -L $target ]]; then
 elif [[ -e $target || -L $target ]]; then
   [[ -f $target/.god-tools-install && ! -L $target ]] || fail "An unmanaged plugin already exists at $target"
 fi
-if [[ -e $unit ]] && ! grep -qx "# Written by God Tools" "$unit"; then
-  fail "An unrelated service uses $unit"
+if [[ -e $unit || -L $unit ]]; then
+  fail "A previous login service is still installed. Follow the 1.2 migration instructions in README.md first."
 fi
 owns_launcher() {
   cmp -s "$launcher" "$id.desktop" ||
     sed "s/^Icon=$id\$/Icon=accessories-dictionary/" "$id.desktop" | cmp -s "$launcher" -
 }
 if [[ $action == uninstall ]]; then
-  # Stopping saves TempleOS. The save stays in ~/.local/share/omarchy-god-tools.
-  if [[ -e $unit ]]; then
-    systemctl --user disable --now "$id.service" >/dev/null 2>&1 || true
-    mv "$unit" "$backup/"
-    systemctl --user daemon-reload
-  fi
+  node Engine/Ask.mjs --stop >/dev/null
   if [[ -s $state/keys ]]; then
     awk 'NR==FNR {owned[$0]=1;next} !($0 in owned)' "$state/keys" "$bindings" > "$backup/new.lua"
     apply_bindings
@@ -89,9 +84,7 @@ if [[ ! -d Runtime ]]; then ./build.sh; fi
 ./verify-runtime.sh || { echo "Runtime differs from pinned sources. Run ./build.sh first." >&2; exit 1; }
 omarchy plugin validate "$PWD"
 mkdir -p "$plugins" "$apps"
-if $in_place; then
-  engine=$target/Engine
-else
+if ! $in_place; then
   stage=$(mktemp -d "$plugins/.godtools.XXXXXXXX")
   # Qt caches both the component URL and its directory listing in a running bar.
   # Give changed QML a fresh directory so upgrades do not keep old IPC handlers.
@@ -102,27 +95,19 @@ else
   jq --arg widget "$release/BarWidget.qml" '.entryPoints.barWidget = $widget' manifest.json > "$stage/manifest.json"
   touch "$stage/.god-tools-install"
   omarchy plugin validate "$stage"
-  engine=$target/$release/Engine
 fi
 
 # Snapshot the files we change separately from the user's saved TempleOS.
 # The marketplace checkout itself belongs to Omarchy and is never moved.
 shell_config=$config/omarchy/shell.json
-files=("$launcher" "$icon" "$state/icon.svg" "$unit" "$state/keys")
+files=("$launcher" "$icon" "$state/icon.svg" "$state/keys")
 for i in "${!files[@]}"; do
   file=${files[i]}
   if [[ -e $file || -L $file ]]; then cp -a "$file" "$backup/file-$i"; fi
 done
-was_active=false
-was_enabled=false
-if [[ -e $unit ]]; then
-  if systemctl --user is-active --quiet "$id.service"; then was_active=true; fi
-  if systemctl --user is-enabled --quiet "$id.service"; then was_enabled=true; fi
-fi
 switched=false
 bar_changed=false
 files_changed=false
-activation=false
 bindings_changed=false
 restore_file() {
   local file=$1 prior=$2
@@ -138,10 +123,6 @@ rollback() {
   trap - EXIT
   set +e
   echo "Setup failed. Restoring the previous installation from $backup" >&2
-  if $activation; then
-    systemctl --user stop "$id.service"
-    if ! $was_enabled; then systemctl --user disable "$id.service"; fi
-  fi
   if $bindings_changed && cmp -s "$bindings" "$backup/new.lua"; then
     cat "$backup/bindings.lua" > "$bindings"
     hyprctl reload >/dev/null
@@ -166,15 +147,12 @@ rollback() {
   fi
   omarchy-shell shell rescanPlugins >/dev/null
   if $bar_changed; then omarchy-shell shell reloadConfig >/dev/null; fi
-  if $files_changed; then systemctl --user daemon-reload; fi
-  if $was_enabled && $activation; then systemctl --user enable "$id.service"; fi
-  if $was_active; then systemctl --user start "$id.service"; fi
   exit "$status"
 }
 
 # Stop before the switch so the old engine finishes its last save.
 trap rollback EXIT
-if [[ -e $unit ]]; then systemctl --user stop "$id.service"; fi
+node Engine/Ask.mjs --stop >/dev/null
 if ! $in_place; then
   if [[ -d $target ]]; then mv "$target" "$backup/plugin"; fi
   mv "$stage" "$target"
@@ -203,29 +181,6 @@ files_changed=true
 install -Dm 644 assets/icon.svg "$icon"
 install -m 644 assets/icon.svg "$state/icon.svg"
 install -m 644 "$id.desktop" "$launcher"
-
-# TempleOS runs in the background so the tools answer at once. It saves its
-# memory and disk when it stops and starts again where it was.
-mkdir -p "$(dirname "$unit")"
-# Quote the argument, escape systemd specifiers and disable variable expansion.
-daemon=$(jq -Rn --arg path "$engine/Daemon.mjs" '$path | gsub("%";"%%")')
-cat > "$unit" <<UNIT
-# Written by God Tools
-[Unit]
-Description=TempleOS for God Tools
-
-[Service]
-ExecStart=:/usr/bin/env node $daemon
-Restart=on-failure
-TimeoutStopSec=90
-
-[Install]
-WantedBy=default.target
-UNIT
-systemctl --user daemon-reload
-activation=true
-systemctl --user enable --now "$id.service" >/dev/null
-systemctl --user is-active --quiet "$id.service" || fail "The user service did not start"
 
 cp "$bindings" "$backup/new.lua"
 touch "$state/keys" "$backup/additions"
@@ -259,6 +214,5 @@ if [[ -s $backup/additions ]]; then
   apply_bindings
   cat "$backup/additions" >> "$state/keys"
 fi
-systemctl --user is-active --quiet "$id.service" || fail "The user service exited during setup"
 trap - EXIT
 echo "Open God Tools from the bar or search for it in Super+Space."

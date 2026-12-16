@@ -28,9 +28,12 @@ node "$src/$kern/Build.mjs" "$out/build"
 rm "$out"/build/hemu-smp.{wasm,json}
 cp "$HEMU_ROOT"/{live.bin.gz,stock.json,stock.disk,templeos-hd.qcow2.gz} "$out/"
 cp "$src/$kern"/{Host,Jit,GuestExec,KeyQueue,Paths,QCow2,Stock,Ram,Snapshot,CoreBus,GuestPatch}.js "$src/$kern/JitCore.wasm" "$out/$kern/"
-cp -R "$src"/src/wasm "$out/src/"
-cp "$src"/src/*.js "$out/src/"
-cp "$src"/src/runtime/*.js "$out/src/runtime/"
+# Include the HEMU host and its imported modules, without the browser compiler.
+while read -r _ file; do
+  case "$file" in
+    ./src/*.js) install -Dm644 "$src/$file" "$out/$file" ;;
+  esac
+done <runtime.sha256
 echo '{"type":"module"}' > "$out/package.json"
 ./verify-runtime.sh "$out"
 if [[ -d Runtime ]]; then mv Runtime "$stage/previous"; fi

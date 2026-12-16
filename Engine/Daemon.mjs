@@ -235,6 +235,7 @@ function View(client,tool) {
   Wake();
   Queue(()=>Tool(tool)).catch(error=>{say(tool+": "+error.message);client.destroy()});
   client.on("close",()=>{
+    lastUse=Date.now();
     viewers.delete(client);
     if(viewers.size)return;
     os.keys.Release();
@@ -245,9 +246,17 @@ function View(client,tool) {
   });
 }
 
+// A guest launched from the bar has no login service to clean it up.
+let lastUse=Date.now();
+setInterval(()=>{
+  if(viewers.size || busy || ticks.length)lastUse=Date.now();
+  else if(Date.now()-lastUse>15*60*1000)void Stop("idle");
+},60000).unref();
+
 async function Answer(sent) {
   if(stopping)throw Error("TempleOS is stopping");
   const what=sent.do??sent.ask;
+  if(what!=="status")lastUse=Date.now();
   if(what==="word" || what==="passage") {
     const lines=what==="word"?0:sent.lines??8;
     if(!Number.isInteger(lines) || lines<0 || lines>40)throw Error("A passage is 1 to 40 lines");
